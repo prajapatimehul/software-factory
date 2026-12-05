@@ -17,6 +17,15 @@ every mistake with the rule it produced.
 files, Python standard-library scripts, and Claude Code hooks. You open a session, paste a mail
 or name a task, and the loop below runs.
 
+## How we use it
+
+We run it in two places.
+
+- **On a client project.** One private fork per client, next to the client's repos. Agents build, review and test. A person approves every production change and every mail to the client. This is the setup behind our Software Factory Pilot.
+- **On our own company.** One more fork runs EagerMinds itself: the weekly post (drafted from our work sessions, checked for names and numbers, posted by a person), our listings on Google and business directories, and the search for a sales co-founder. Same rules: the agent drafts and records, and a person says yes to anything public, any push to the live site, and any mail to someone outside.
+
+The second fork taught us the harness is not only for code. It fits any work that needs a record of what was done and a person's yes before anything goes out.
+
 ## The loop
 
 ```
