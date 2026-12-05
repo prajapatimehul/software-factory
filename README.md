@@ -6,6 +6,8 @@ Agents do the building, the reviewing and the testing. A human keeps two decisio
 production, and a mail to the client. Everything else in this repo exists to make those two
 decisions safe to give quickly.
 
+Built and used by [EagerMinds](https://www.eagerminds.in), an AI engineering studio in Ahmedabad, India, founded by Mehul Prajapati. We set this up on a client's own repo as the [Software Factory Pilot](https://www.eagerminds.in/software-factory): one existing repo, one real ticket, $1,500 fixed, 7 to 10 working days.
+
 Fork it once per client. The fork is private; the client never sees it. It sits next to the
 client's own repos and holds what an engagement needs besides code: the current state, the
 tasks, every message in and out, what was promised, what was claimed, what was learned, and
