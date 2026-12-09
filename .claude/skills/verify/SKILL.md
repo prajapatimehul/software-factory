@@ -62,6 +62,10 @@ fail, the tries, your best guess, what you need. Do not start another round on y
 
 ## 7. Done means
 
-Every check is PASS, or NOT SEEN with a named reason the owner accepts. Then a reviewer grades it, not the author:
-`/swarm-review` for a PR, the `work-reviewer` agent for anything else. If the map was wrong, fix it in the same
-session from the code, not from memory, and say so in the task file.
+Every check is PASS, or NOT SEEN with a named reason the owner accepts. Then one reviewer grades the whole piece of
+work, once, at the end, when it leaves (a client mail, a PR merge, a production release, a public site push, the task
+closing): `/swarm-review` for a PR, the `work-reviewer` agent for anything else. Give it the change, its claims and
+the reply body if one is due. Write the body first (`/reply` steps 1-3) and name the body file in the review heading,
+because `scripts/draft.py` looks for that heading. Do not run a separate review for each step before this one: the
+end review sees the same work, and two passes cost time without finding more. If the map was wrong, fix it in the
+same session from the code, not from memory, and say so in the task file.

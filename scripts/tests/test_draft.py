@@ -21,7 +21,14 @@ elif op == "gmail users messages get":
         {"name": "From", "value": "Pat <pat@client.example>"}, {"name": "To", "value": "owner@us.example"},
         {"name": "CC", "value": "Sam <sam@partner.example>"}, {"name": "Subject", "value": "Export job"},
         {"name": "Message-ID", "value": "<orig@client.example>"}]}}))
-elif op == "gmail users drafts create": print(json.dumps({"id": "r-7000001", "message": {"threadId": "th-1"}}))
+elif op == "gmail users drafts create":
+    # keep the raw message, so "drafts get" returns what was created (a test may overwrite it: an edit in Gmail)
+    raw = json.loads(a[a.index("--json") + 1])["message"]["raw"]
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft.raw"), "w").write(raw)
+    print(json.dumps({"id": "r-7000001", "message": {"threadId": "th-1"}}))
+elif op == "gmail users drafts get":
+    raw = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "draft.raw")).read()
+    print(json.dumps({"id": "r-7000001", "message": {"raw": raw}}))
 elif op == "gmail users drafts send": print(json.dumps({"id": "msg-9", "threadId": "th-1"}))
 elif op == "gmail users drafts delete": print("{}")
 else: sys.exit("fake mail cli: unexpected call " + op)
@@ -131,7 +138,8 @@ class Draft(unittest.TestCase):
     # --- claims ------------------------------------------------------------
 
     def test_claim_needs_dated_cmd_evidence_then_a_review(self):
-        body = "Hi Pat,\n\nThe export job is fixed.\n\nOwner"
+        # "verified" is a claim word but not a claim about production; test_mail_prod_claims covers "fixed".
+        body = "Hi Pat,\n\nThe export job is verified.\n\nOwner"
         r = self.draft(body)
         self.assertEqual(r.returncode, 2)
         self.assertIn("no 'cmd:' line dated", r.stderr)

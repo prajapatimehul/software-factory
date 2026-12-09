@@ -10,7 +10,8 @@ How to add one:
 1. Tell the owner first, plainly: what was claimed, what was true, why it was believed, what it cost.
 2. `scripts/mistakes.py new --shape P<n> --caught-by … --reached … --actor … --summary "…"` plus one of
    `--trigger <regex>`, `--mechanism <name>` or `--prose-only`. It appends the heading and a skeleton
-   below, adds the row to `mistakes.tsv`, and rewrites the counts in `RULES.md`.
+   below and adds the row to `mistakes.tsv`. Then `scripts/mistakes.py counts --write` rewrites the
+   counts in `RULES.md` (`new` does not; the Stop hook blocks while `mistakes.py check` is red).
    `scripts/mistakes.py new --help` lists the allowed values.
 3. Fill the skeleton. Short and specific beats long.
 4. If a regex could have stopped it, the entry is not finished until the row is in `triggers.tsv`.

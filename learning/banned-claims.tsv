@@ -1,0 +1,5 @@
+regex	why	source
+# One row per claim the product cannot back: a Python regex (case-insensitive), why it is banned, and where it
+# escaped or who set it. Copy the regex from the sentence that really went out, not a paraphrase of it, so the
+# real wording is caught. scripts/outreach-check.py and scripts/draft.py refuse any text line that matches.
+# Lines starting with # are comments.

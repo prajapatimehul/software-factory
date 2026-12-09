@@ -17,6 +17,13 @@ It refuses when:
   - --ask is given but the task's Research block does not end 'Outcome: Awaiting a specific answer'
   - the same content went out on the thread in the last 24 h
   - the body has a claim word and the task's Evidence has no '- <today> cmd:' line that covers it
+  - the body says something is fixed, done, live, resolved, deployed, working now or no longer happening, and the
+    task's Evidence has no '- <today> prod: <check> -> <output>; fails-if: <failure signature>' line that names a prod
+    check (a PROD marker, or a query id, log or URL from PROD_EVIDENCE_REGEX), or no reviewer run of today
+    (REVIEWER_AGENTS, recorded by the SubagentStop hook) says 'prod-check: pass' for this body file.
+    A test or dev run cannot show a prod failure, and the author's own line is not a check of it.
+    send.py runs this gate again at send time, so yesterday's proof does not carry a send today.
+  - a body line matches learning/banned-claims.tsv (a claim the product cannot back); send.py runs this again too
   - the body has a claim, or says how something works, and the task has no '## Review' block of today that names
     this body file and says 'verdict: pass'
   - the body tells the client to do something and the task has no 'mail-kind: ask-ok' + '## Cannot-do proof'
@@ -37,13 +44,17 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _common import (BANNED_TO, addresses, append_tsv, conf, die, is_client_address, mail_or_die, my_address, next_id,  # noqa: E402
-                     normalise, now_utc, overlap, path, read_tsv, rewrite_tsv, today)
+from _common import (BANNED_TO, addresses, append_tsv, banned_claims, banned_hits, conf, consent_module, die,  # noqa: E402
+                     is_client_address, mail_or_die, my_address, next_id, normalise, now_utc, overlap, path, read_tsv,
+                     rewrite_tsv, today)
 
 MAX_WORDS = 180
 CLAIM_WORDS = (r"\b(works|working now|fixed|tested|done|runs now|is empty|is missing|blocked|cannot|can't|not possible|"
                r"verified|confirmed|deleted|restored|live|deployed)\b")
 # A sentence that says HOW something works on the client's or a vendor's side is a claim too, even with no claim word.
+# A sentence about the state of production. Only a prod check can show it false; a test or a dev run cannot.
+PROD_CLAIM = (r"\b(fixed|done|live|resolved|deployed|released|working now|works now|no longer|in production|"
+              r"on production|without errors|no errors|is missing|not (?:in|on) prod\w*)\b")
 MECHANISM_WORDS = r"\b(authoriz\w*|token\w*|the api (gives|returns|allows)|needs? (its|their) own|must|only (the|one)|per (country|account|user|tenant))\b"
 TOOLING = r"\b(chatgpt|chat gpt|claude|gpt|copilot|codex|llm|ai agent)\b"
 MENU = r"\b(option a|option b|either .* or|your call|which do you prefer)\b"
@@ -104,23 +115,82 @@ def gate_duplicate(a, thread, body):
             die(f"REFUSED: a mail with the same content is already on this thread from {r['date_utc']} UTC (msgid {r['msgid']}).")
 
 
-def gate_claims(a, body, task_text):
+def evidence_section(task_text):
     # Split on "\n## ", not "## ": a "### " subheading must not cut the Evidence section short.
-    ev = task_text.split("## Evidence")[1].split("\n## ")[0] if "## Evidence" in task_text else ""
-    ev_today = [l for l in ev.split("\n") if re.search(rf"-\s*{today()}.*cmd:", l)]
+    return task_text.split("## Evidence")[1].split("\n## ")[0] if "## Evidence" in task_text else ""
+
+
+def names_prod_check(line):
+    """True when an evidence line points at production: a PROD marker or a PROD_EVIDENCE_REGEX match, and no DEV
+    marker (a dev run cannot show a prod failure)."""
+    if any(m in line for m in conf("DEV_MARKERS").split()):
+        return False
+    if any(m in line for m in conf("PROD_MARKERS").split()):
+        return True
+    rx = conf("PROD_EVIDENCE_REGEX")
+    try:
+        return bool(rx.strip()) and bool(re.search(rx, line, re.I))
+    except re.error:
+        die(f"REFUSED: PROD_EVIDENCE_REGEX does not compile: {rx!r}. Fix factory.conf.")
+
+
+def gate_prod_claims(a, body, task_text):
+    """A sentence about prod state needs today's prod check that could show the failure, confirmed by a reviewer."""
+    said = [s.strip() for s in sentences(body) if re.search(PROD_CLAIM, s, re.I)]
+    if not said:
+        return
+    first = said[0][:80]
+    fix = (f"Add '- {today()} prod: <the prod query id, log or URL and the command> -> <output>; fails-if: <what this "
+           "check shows when it is broken>' to the Evidence, then have the work-reviewer confirm it ('prod-check: pass').")
+    lines = [l for l in evidence_section(task_text).split("\n") if re.search(r"\bprod:", l)]
+    if not lines:
+        die(f"REFUSED: \"{first}\" is a claim about production, but the task's Evidence has no 'prod:' line. A test or "
+            "dev run cannot show a prod failure. " + fix)
+    lines = [l for l in lines if re.match(rf"\s*[-*]\s*{today()}\b", l)]
+    if not lines:
+        die(f"REFUSED: \"{first}\" is a claim about production, but no 'prod:' evidence line is dated {today()}. "
+            "Yesterday's check does not show today's state. " + fix)
+    lines = [l for l in lines if names_prod_check(l)]
+    if not lines:
+        die(f"REFUSED: \"{first}\": today's 'prod:' line names no prod check (no PROD_MARKERS string, no query id, log "
+            "or URL from PROD_EVIDENCE_REGEX, or it names a DEV marker). " + fix)
+    sig = re.compile(r"fails-if:\s*(?!(?:n/?a|none|-|—|\?)\s*$)\S.{2,}", re.I)
+    if not any(sig.search(l) for l in lines):
+        die(f"REFUSED: \"{first}\": today's 'prod:' line has no 'fails-if: <failure signature>'. Say what this check "
+            "would show if it were still broken; a check that cannot show the failure proves nothing. " + fix)
+    c = consent_module()
+    if c is None or not hasattr(c, "reviewer_runs"):
+        die("REFUSED: the run log helper (.claude/hooks/_consent.py) is missing, so no reviewer can confirm the prod: check.")
+    name = os.path.basename(a.body_file)
+    for r in c.reviewer_runs(conf("REVIEWER_AGENTS", "work-reviewer").split()):
+        msg = r.get("message") or ""
+        named = ((r.get("subject") or {}).get("file") or name) == name   # the run's own subject, when it names a file
+        if r["utc"].strftime("%Y-%m-%d") == today() and name in msg and named and not r.get("reused") \
+                and re.search(r"prod-check:\s*pass\b", msg, re.I):
+            return
+    die(f"REFUSED: \"{first}\": no reviewer run of {today()} confirmed the prod: check for {name}. The author's own line "
+        "is not a check of it. Spawn the work-reviewer on this body; its final message must name the body file and say "
+        "'prod-check: pass' only after it ran the prod check itself and saw that it can show the failure.")
+
+
+def gate_claims(a, body, task_text):
+    ev = evidence_section(task_text)
+    ev_today = [l for l in ev.split("\n") if re.search(rf"-\s*{today()}.*(?:cmd|prod):", l)]
     ev_words = set(normalise(" ".join(ev_today)).split())
     claims = False
     for sent in sentences(body):
-        if not re.search(CLAIM_WORDS, sent, re.I):
+        if not (re.search(CLAIM_WORDS, sent, re.I) or re.search(PROD_CLAIM, sent, re.I)):
             continue
         claims = True
         if not ev_today:
             die(f"REFUSED: \"{sent.strip()[:80]}\" is a claim but the task's Evidence has no 'cmd:' line dated {today()}. "
                 "Run the command that could prove it false, paste it with its output, then draft.")
-        nouns = [w for w in normalise(sent).split() if len(w) > 3 and not re.fullmatch(CLAIM_WORDS, w)]
+        nouns = [w for w in normalise(sent).split() if len(w) > 3 and not re.fullmatch(CLAIM_WORDS, w)
+                 and not re.fullmatch(PROD_CLAIM, w)]
         if nouns and not (set(nouns) & ev_words):
             die(f"REFUSED: \"{sent.strip()[:80]}\" claims something no Evidence line dated {today()} mentions "
                 f"(looked for any of: {', '.join(nouns[:6])}). Paste the command and its output into the task file first.")
+    gate_prod_claims(a, body, task_text)
     mechanism = any(re.search(MECHANISM_WORDS, s, re.I) for s in sentences(body))
     if not (claims or mechanism):
         return
@@ -135,6 +205,14 @@ def gate_claims(a, body, task_text):
         f"whose heading names this body file ({name}) with 'verdict: pass'. Spawn the work-reviewer agent on THIS body "
         "(read-only: every sentence is proven by a command run today, or removed), paste its block into the task file, "
         "fix what it finds, then draft again.")
+
+
+def gate_banned(body):
+    """learning/banned-claims.tsv. send.py runs it again on the body that is actually sent."""
+    hits = banned_hits(body, banned_claims())
+    if hits:
+        ln, rx, why, src = hits[0]
+        die(f"REFUSED: \"{ln[:80]}\" matches banned claim /{rx}/ ({why}; {src}). Take the claim out.")
 
 
 def gate_style(a, body, task_text):
@@ -156,6 +234,7 @@ def gate_style(a, body, task_text):
                     f"'it is their area' is a claim and needs the command that could prove it false. If it really is "
                     f"theirs, add 'mail-kind: ask-ok' to {a.task} and a '## Cannot-do proof' section listing every "
                     "process of ours that touches the resource and the command that showed it cannot.")
+    gate_banned(body)
     if re.search(TOOLING, body, re.I):
         die("REFUSED: tooling words in the body. The client hears about the work, not the tools.")
     if re.search(MENU, body, re.I):
@@ -296,6 +375,11 @@ def main():
     d = mail_or_die("gmail", "users", "drafts", "create", "--params", json.dumps({"userId": "me"}),
                     "--json", json.dumps({"message": message}))
     did = d.get("id", "?")
+    # send.py checks the Gmail draft against this copy (sha256) and runs the claim and banned-claims gates on it again:
+    # an edit made in Gmail after this point is refused, and a proof dated today must still be today's at send time.
+    c = consent_module()
+    if c is not None and hasattr(c, "save_draft_copy"):
+        c.save_draft_copy(did, a.task, os.path.basename(a.body_file), body)
     if a.new_thread:
         thread = (d.get("message") or {}).get("threadId", "new")
         if ask_id:  # the ask row was written before the thread existed

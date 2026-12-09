@@ -69,6 +69,17 @@ class Mistakes(unittest.TestCase):
         self.assertIn("| P9 | 1 / 1 |", read(self.root, "RULES.md"))
         self.assertEqual(self.m("check").returncode, 0)
 
+    def test_free_text_in_involved_is_not_a_shape(self):
+        # Only shape ids (P<number>) count. Words in the involved cell once became fake rows in RULES.md.
+        self.m(*NEW, "--shape", "P5", "--involved", "P1, Claude | Acme CRM | Sales channel", "--reached", "nobody",
+               "--summary", "free text in involved", "--prose-only")
+        self.assertEqual(self.m("counts").stdout.split("\n")[:-1], ["P1\t0\t1", "P5\t1\t1"])
+        self.assertEqual(self.m("counts", "--write").returncode, 0)
+        rules = read(self.root, "RULES.md")
+        for word in ("Claude", "Acme CRM", "Sales", "channel"):
+            self.assertNotIn(f"| {word} |", rules)
+        self.assertEqual(self.m("check").returncode, 0)
+
     def test_owed_after_two_prose_only(self):
         for s in ("one", "two"):
             self.m(*NEW, "--shape", "P5", "--reached", "nobody", "--summary", s, "--prose-only")
@@ -82,6 +93,37 @@ class Mistakes(unittest.TestCase):
         self.assertEqual(self.m("check").returncode, 2)
         self.assertEqual(self.m("relink").returncode, 0)
         self.assertEqual(self.m("check").returncode, 0)
+
+
+    def test_escapes_per_iso_week(self):
+        head = read(self.root, "learning/mistakes.tsv")
+        rows = [  # id, date, caught_by, reached
+            ("1", "2026-11-30", "hook-or-script", "prod"),        # W49, escape, gate
+            ("2", "2026-12-02", "owner", "client-draft"),         # W49, escape, person
+            ("3", "2026-12-03", "self-later", "nobody"),          # W49, not an escape, other
+            ("4", "2026-12-08", "reviewer-agent", "client-sent"), # W50, escape, person
+            ("5", "2026-12-09", "hook-or-script", "file"),        # W50, not an escape, gate
+            ("6", "2026-12-20", "owner", "prod"),                 # after --until: not counted
+            ("7", "2026-10-01", "owner", "prod"),                 # before the window: not counted
+        ]
+        body = "".join(f"{i}\t\t{d}\tP1\t\t{c}\t{r}\tmain\t\t\tprose\t\tx\t\n" for i, d, c, r in rows)
+        write(self.root, "learning/mistakes.tsv", head + body)
+        r = self.m("escapes", "--weeks", "3", "--until", "2026-12-09")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.strip().split("\n")
+        self.assertIn("client-draft client-sent prod public", lines[0])
+        self.assertEqual(lines[2:], ["2026-W48\t0\t0\t0\t0\t0\t0\t0",
+                                     "2026-W49\t3\t2\t1\t1\t1\t1\t1",
+                                     "2026-W50\t2\t1\t1\t1\t0\t0\t1"])
+
+    def test_escape_reached_from_conf(self):
+        # A fork for its own company counts a prospect, the site or a post as an escape, and `new` accepts them.
+        write(self.root, "factory.conf", read(self.root, "factory.conf") + 'ESCAPE_REACHED="prod prospect post"\n')
+        r = self.m(*NEW, "--shape", "P1", "--reached", "prospect", "--summary", "wrong claim in a cold mail", "--prose-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = self.m("escapes", "--weeks", "1").stdout
+        self.assertIn("post prod prospect", out)
+        self.assertRegex(out, r"\n\d{4}-W\d{2}\t1\t1\t0\t0\t1\t0\t0\n")
 
 
 if __name__ == "__main__":

@@ -180,6 +180,41 @@ def overlap(a, b):
     return len(A & B) / max(1, len(A | B))
 
 
+# --- banned claims -----------------------------------------------------------
+
+def banned_claims(required=False):
+    """[(compiled regex, why, source)] from BANNED_CLAIMS_FILE. A row whose regex does not compile stops the caller:
+    a broken row must not turn the check off. A missing file is an empty list, or a refusal when required."""
+    rel = conf("BANNED_CLAIMS_FILE", "learning/banned-claims.tsv")
+    p = rel if os.path.isabs(rel) else path(rel)
+    if not os.path.exists(p):
+        if required:
+            die(f"REFUSED: the banned-claims file {rel} does not exist (BANNED_CLAIMS_FILE).", 1)
+        return []
+    out = []
+    with open(p, encoding="utf-8") as f:
+        for n, ln in enumerate(f, 1):
+            if not ln.strip() or ln.startswith("#") or ln.startswith("regex\t"):
+                continue
+            cells = ln.rstrip("\n").split("\t")
+            try:
+                rx = re.compile(cells[0], re.I)
+            except re.error as e:
+                die(f"REFUSED: {rel}:{n} is not a valid regex ({e}); fix the row first.", 1)
+            out.append((rx, cells[1] if len(cells) > 1 else "", cells[2] if len(cells) > 2 else ""))
+    return out
+
+
+def banned_hits(text, rows):
+    """[(line, regex, why, source)] for every text line that matches a banned-claims row."""
+    hits = []
+    for ln in text.splitlines():
+        for rx, why, src in rows:
+            if rx.search(ln):
+                hits.append((ln.strip(), rx.pattern, why, src))
+    return hits
+
+
 def consent_module():
     """The consent helper the hooks own (.claude/hooks/_consent.py), or None. Callers fail closed on None."""
     # Next to this file, not under root(): the hooks are code, and FACTORY_ROOT only moves the data.

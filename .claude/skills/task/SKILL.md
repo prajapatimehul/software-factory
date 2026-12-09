@@ -14,5 +14,7 @@ description: Start work from a pasted client mail or an instruction. Finds the t
 4. Fill `## Population` before a fix: every field, path, role, table or count the change could touch.
 5. `/brief <topic>` before deciding anything. Then work in the client repo the task belongs to; evidence
    (`- YYYY-MM-DD cmd: … → …`) goes into the task file as you go.
-6. End with `/verify` (before any "done"), `/reply` (if a reply is due) and `/checkpoint`. If the outcome is "we need
-   to ask the client X", the Research block says so and the draft carries exactly that one ask.
+6. End with the `/verify` checks, the reply body if one is due (`/reply` steps 1-3), then one review of the whole
+   piece of work (`/verify` step 7), the draft (`/reply` step 5) and `/checkpoint`. The task is closed only after that
+   review passes. If the outcome is "we need to ask the client X", the Research block says so and the draft carries
+   exactly that one ask.

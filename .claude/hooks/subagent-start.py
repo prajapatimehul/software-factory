@@ -30,7 +30,13 @@ def first_section(text, cap=1800):
 
 
 try:
-    if read_payload():
+    payload = read_payload()
+    if payload:
+        try:   # the start record gives the agent type when a stop payload lacks it
+            import _consent
+            _consent.record_run(payload, "start")
+        except Exception:
+            pass
         card = file_text(os.path.join(ROOT, "RULES.md"))[:5500]
         state = first_section(file_text(os.path.join(ROOT, "STATE.md"))) or "(STATE.md not readable)"
         ctx = f"{card}\n\n## Current state (the first section of STATE.md)\n{state}\n\n## {CONTRACT}"

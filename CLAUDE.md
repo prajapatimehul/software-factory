@@ -5,17 +5,22 @@ to the client's repos (the `CLIENT_REPOS` in `factory.conf`). Agents build, revi
 The owner keeps the yes for two things: a write to production and a mail to the client.
 Names, addresses, markers and limits are in `factory.conf`; this file never repeats them.
 Nothing private is ever written into a client repo. At session start Claude gets this file,
-STATE.md and RULES.md; everything else is opened on demand.
+RULES.md (imported by the line below) and the SessionStart digest (STATE.md size, age and stale
+stamps, client-repo git status, open asks and tasks). The digest is not STATE.md itself: read
+STATE.md before the first piece of work. Everything else is opened on demand.
 
-## Rule 0 — before any "we can't" or any ask, prove it (outranks everything below)
+@RULES.md
 
-IMPORTANT: Before writing "no path", "blocked", "their side", "need X from the client", or
-asking the client for a role, a secret, a query run, or anything at all: exhaust our own means
-first. Read the docs, grep every checkout, call the cloud through its CLI. Then check again
-with a different method than the first. Almost every task is ours to finish alone. A remembered
-constraint is not a check. A check that only confirms what you expected is not a check either:
-the second pass must try to find the path, not certify its absence. Only after that may an ask
-exist, and rule 2 still applies to it.
+## Rule 0 — before any "we can't" or any ask, prove it
+
+This applies whenever you are about to write "no path", "blocked", "their side" or "need X from
+the client", or to ask the client for a role, a secret, a query run or anything else. It comes
+first because the answer is usually in our own files, and a wrong "blocked" quietly drops the
+work from the plan. Use our own means first: read the docs, grep every checkout, call the
+cloud through its CLI. Then check again with a different method than the first. Almost every
+task is ours to finish alone. A remembered constraint is not a check. A check that only
+confirms what you expected is not a check either: the second pass must try to find the path,
+not certify its absence. Only after that may an ask exist, and rule 2 still applies to it.
 
 ## The seven rules (RULES.md has the shapes and the counts)
 
@@ -48,6 +53,13 @@ exist, and rule 2 still applies to it.
 ## Before done
 
 - `/verify` before any "done". The author of a change never grades it: a reviewer agent does.
+- One review, at the end, when work leaves: a client or public mail before it is drafted for
+  send, a PR before merge, a production release or write batch before it goes to the owner for
+  consent, a push to a public site, a task being closed. That review covers everything leaving
+  together: the change, its claims and the mail body. No extra review per step or per draft: a
+  second pass over the same work adds time and rarely finds what the first one missed. For a PR
+  the end review is `/swarm-review`, and its security lane (who can call each changed entry
+  point, and which client data it can read) is part of that one review, not a later extra.
 - `MAX_REVIEW_ROUNDS` rounds at most for any failing check, review or fix loop. Then stop and
   bring the owner what keeps failing.
 - A flaky or always-red test is never skipped, retried or given a sleep. Fix it, or delete it
@@ -81,14 +93,17 @@ exist, and rule 2 still applies to it.
 - `REGISTRY.md` — every id, account, resource and secret *name*. Never a secret value.
 - `TERMS.md` — commercial facts, one value each.
 - `docs/harness.md` — what a hook enforces and what is only prose. Keep it true.
+  `docs/harness-measure.md` — escapes per week (`scripts/mistakes.py escapes`) and when a middle hook may go.
   `.claude/gates.conf` — which gates refuse (`deny`) and which only log (`warn`).
 - `.claude/rules/` — short rules that load when you touch the matching paths.
 
 ## Mistakes and learning
 
-- A mistake is recorded the moment it is found, including one caught before it reached anyone:
-  `scripts/mistakes.py new …`, then fill the skeleton in `learning/MISTAKE.md`. Say it plainly
-  to the owner first: what was claimed, what was true, why, what it cost.
+- A mistake is recorded the moment it is found, including one caught before it reached anyone.
+  Say it plainly to the owner first: what was claimed, what was true, why, what it cost. Then
+  `scripts/mistakes.py new …`, fill the skeleton in `learning/MISTAKE.md`, and run
+  `scripts/mistakes.py counts --write` (`new` does not touch RULES.md, and the Stop hook blocks
+  while `mistakes.py check` is red).
 - A domain fact from the client goes into `learning/LEARNING.md` the same day, dated, with its
   source. Tasks and deadlines do not go there.
 - A decision the client or the owner made goes into `decisions/`, one file, one line in INDEX.

@@ -17,7 +17,7 @@ description: Run before ANY question to the client, and whenever a task starts. 
    - `Outcome: Answered` — proceed, no question.
    - `Outcome: Deferred` — not needed now; say why.
    - `Outcome: Conflicting` — two sources disagree; run the command that settles it, then brief again.
-   - `Outcome: Awaiting a specific answer` — the ONLY outcome under which `/reply` may carry a question. It needs:
+   - `Outcome: Awaiting a specific answer` — the only outcome under which `/reply` may carry a question. It needs:
      the missing fact in one sentence; why only the client can give it (an input only they have, their authority, a
      change of scope); the default we assume if they do not answer; the work already done that did not depend on it.
    - `Outcome: Search incomplete` — never a question. Finish the search.

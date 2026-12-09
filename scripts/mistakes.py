@@ -12,6 +12,8 @@ A new number is the highest heading number + 1, never the heading count + 1 (num
   mistakes.py new --shape P5 --caught-by … --reached … --actor … --summary "…"
                   (--trigger RE | --mechanism NAME | --prose-only) [--involved "P1, P3"] [--rule "…"]
                                         appends the entry skeleton and the row, prints the number
+  mistakes.py escapes [--weeks N]       per ISO week: entries, escapes (reached one of ESCAPE_REACHED) and who caught
+                                        them: a gate (hook or script), a person (owner, client, reviewer), or other
 
 FACTORY_ROOT points the script at another checkout (the tests use it)."""
 import argparse
@@ -34,6 +36,49 @@ CAUGHT = ("self-same-output", "self-later", "reviewer-agent", "subagent", "contr
           "client", "unknown")
 REACHED = ("nobody", "file", "owner", "client-draft", "client-sent", "prod", "public", "unknown")
 ACTORS = ("main", "subagent", "reviewer-agent", "script", "unknown")
+# Who caught it, in two groups for `escapes`. The rest (self, subagent, control query, unknown) is "other".
+BY_GATE = ("hook-or-script",)
+BY_PERSON = ("owner", "client", "reviewer-agent")
+
+
+def escape_reached():
+    """Reached values that count as an escape. factory.conf ESCAPE_REACHED; a fork adds prospect / site / post."""
+    return _conf.words("ESCAPE_REACHED")
+
+
+def iso_week(d):
+    y, w, _ = d.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def escapes(weeks, until=None):
+    """One line per ISO week, oldest first, the last `weeks` weeks up to `until` (today). Weeks with no rows print 0."""
+    end = until or datetime.date.today()
+    order = [iso_week(end - datetime.timedelta(weeks=k)) for k in range(weeks - 1, -1, -1)]
+    esc = set(escape_reached())
+    tally = {w: dict(entries=0, escapes=0, gate=0, person=0, other=0, esc_gate=0, esc_person=0) for w in order}
+    rs, _ = rows()
+    for r in rs:
+        try:
+            d = datetime.date.fromisoformat((r.get("date") or "").strip()[:10])
+        except ValueError:
+            continue
+        t = tally.get(iso_week(d))
+        if t is None or d > end:
+            continue
+        by = (r.get("caught_by") or "").strip()
+        kind = "gate" if by in BY_GATE else "person" if by in BY_PERSON else "other"
+        t["entries"] += 1
+        t[kind] += 1
+        if (r.get("reached") or "").strip() in esc:
+            t["escapes"] += 1
+            if kind != "other":
+                t["esc_" + kind] += 1
+    print(f"escape = reached one of: {' '.join(sorted(esc))}")
+    print("week\tentries\tescapes\tcaught_by_gate\tcaught_by_person\tcaught_other\tescapes_caught_by_gate\tescapes_caught_by_person")
+    for w in order:
+        t = tally[w]
+        print(f"{w}\t{t['entries']}\t{t['escapes']}\t{t['gate']}\t{t['person']}\t{t['other']}\t{t['esc_gate']}\t{t['esc_person']}")
 
 
 def headings():
@@ -54,8 +99,12 @@ def rows():
         return list(r), (r.fieldnames or FIELDS)
 
 
+SHAPE = re.compile(r"P\d+")
+
+
 def shapes_in(cell):
-    return [s for s in re.split(r"[,\s]+", (cell or "").strip()) if s]
+    """The shape ids (P<number>) in a cell. Other words are notes, not shapes, and are never counted."""
+    return [s for s in re.split(r"[^A-Za-z0-9]+", cell or "") if SHAPE.fullmatch(s)]
 
 
 def counts():
@@ -63,7 +112,7 @@ def counts():
     primary, involved = {}, {}
     for r in rs:
         p = (r["primary"] or "").strip()
-        if p:
+        if SHAPE.fullmatch(p):
             primary[p] = primary.get(p, 0) + 1
             involved[p] = involved.get(p, 0) + 1
         for s in shapes_in(r["involved"]):
@@ -99,7 +148,7 @@ def write_counts():
         lines[i] = re.sub(r"\| [^|]+ \|\s*$", f"| {p} / {inv} |", lines[i])
         seen.add(shape)
     # A shape used in the table but missing from the card gets a bare row, so the count is never lost.
-    lines[b:b] = [f"| {s} | {p} / {inv} |" for s, (p, inv) in c.items() if s not in seen]
+    lines[b:b] = [f"| {s} | {p} / {inv} |" for s, (p, inv) in c.items() if s not in seen and SHAPE.fullmatch(s)]
     with open(RULES, "w") as f:
         f.write("\n".join(lines))
 
@@ -184,7 +233,8 @@ def new(a):
                "or is marked --prose-only (counted as debt)")
     if not re.fullmatch(r"P\d+", a.shape):
         refuse("--shape must look like P5")
-    for v, ok, name in ((a.caught_by, CAUGHT, "--caught-by"), (a.reached, REACHED, "--reached"), (a.actor, ACTORS, "--actor")):
+    reached_ok = REACHED + tuple(v for v in escape_reached() if v not in REACHED)
+    for v, ok, name in ((a.caught_by, CAUGHT, "--caught-by"), (a.reached, reached_ok, "--reached"), (a.actor, ACTORS, "--actor")):
         if v not in ok:
             refuse(f"{name} must be one of {', '.join(ok)}")
     if a.trigger:
@@ -224,6 +274,9 @@ def main():
     sub.add_parser("relink")
     sub.add_parser("show").add_argument("n", type=int)
     sub.add_parser("counts").add_argument("--write", action="store_true")
+    e = sub.add_parser("escapes")
+    e.add_argument("--weeks", type=int, default=8)
+    e.add_argument("--until", type=datetime.date.fromisoformat, help="last day counted (YYYY-MM-DD); default today")
     p = sub.add_parser("new")
     for flag in ("--shape", "--caught-by", "--reached", "--actor", "--summary"):
         p.add_argument(flag, required=True)
@@ -249,6 +302,10 @@ def main():
         relink()
     elif a.cmd == "new":
         new(a)
+    elif a.cmd == "escapes":
+        if a.weeks < 1:
+            refuse("--weeks must be 1 or more")
+        escapes(a.weeks, a.until)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 must appear in its own transcript (prompt + tool results) or in this session's evidence log; every claim line
 needs its command. In deny mode a failing report is sent back ONCE per agent with the list (`decision: block`
 delivers the reason as the subagent's next instruction), then passes; never when stop_hook_active.
-Mode: .claude/gates.conf subagent-stop=deny|warn|off. RULES.md P1 / P5."""
+Mode: .claude/gates.conf subagent-stop=deny|warn|off. RULES.md P1 / P5.
+In every mode it first records the run (agent id, type, final message) in the protected run log (_consent.py)."""
 import json
 import os
 import sys
@@ -36,8 +37,20 @@ def transcript_text(path):
     return "\n".join(parts)
 
 
+def record(p):
+    """Every finished subagent goes into the run log, whatever the gate mode: the merge, deploy and mail gates accept a
+    reviewer's "resolved F<n>" or "prod-check: pass" only from a message recorded here."""
+    try:
+        import _consent
+        _consent.record_run(p, "stop")
+    except Exception:
+        pass
+
+
 def main():
     p = read_payload()
+    if p:
+        record(p)
     if not p or p.get("stop_hook_active"):
         return
     mode = gate_mode("subagent-stop")

@@ -23,6 +23,21 @@ DEFAULTS = {
     "STATE_MAX_LINES": "150",
     # Optional: extra words that must never be written into a client repo (client-repo-guard).
     "PRIVATE_WORDS": "timesheet billable do-not-chase",
+    # Subagent types whose recorded final message can close a review finding or confirm a prod check.
+    "REVIEWER_AGENTS": "work-reviewer",
+    # One regex that marks a mail's prod evidence line as naming a real prod check. PROD_MARKERS count too.
+    "PROD_EVIDENCE_REGEX": r"\b(?:query|execution|request|log)[ _-]?(?:id|group|stream)\W+[\w/.$-]{6,}",
+    # The branch of a client repo that production is built from, space-separated if several. pr-merge-gate refuses a
+    # direct `git push` to it from a CLIENT_REPOS checkout: it moves only through `gh pr merge`.
+    "PROD_BRANCH": "main",
+    # Outreach check (scripts/outreach-check.py). Empty OUTREACH_TRACKER = outreach not configured, and the check refuses.
+    "OUTREACH_TRACKER": "",
+    "OUTREACH_KEY_COLUMN": "company",
+    "OUTREACH_EMAIL_COLUMN": "email",
+    "BANNED_CLAIMS_FILE": "learning/banned-claims.tsv",
+    # Reached values that count as an escape in `mistakes.py escapes`. A fork for your own company adds the values
+    # that mean a prospect, the public site or a post (e.g. "prospect site post"); `mistakes.py new` accepts them too.
+    "ESCAPE_REACHED": "prod client-sent client-draft public",
 }
 
 _LINE = re.compile(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$")

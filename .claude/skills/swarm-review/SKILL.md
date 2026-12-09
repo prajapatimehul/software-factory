@@ -4,6 +4,10 @@ description: Review one client-repo PR with three parallel read-only lanes (clai
 ---
 # /swarm-review <repo> <PR#> [task-id]     (repo = a directory name from CLIENT_REPOS, or owner/repo)
 
+This is the one end review for a PR: it runs before merge, after the work and its checks are finished, and no
+separate `work-reviewer` run is needed for the same PR. Lane 2 (security: who can call each changed entry point and
+which client data it can read) is part of that one review.
+
 The mechanics are in `scripts/swarm-review.py` (tests: `scripts/tests/test_swarm_review_rounds.py`).
 S = this session's scratch directory, outside the workspace.
 
@@ -34,7 +38,9 @@ picked it in a question) and `write --owner-ok`. Claude typing the word is not c
    prove it by running the same check on the base). Write `findings: raw <N>, after verification <M>` (N = every
    candidate you noted, M = those that survived your own attack). End with a findings table
    `| tag | where | finding | cmd → output |` (the M survivors only) and a last line `verdict: pass | nits | fail`;
-   fail only when an Important finding stands.* Lenses:
+   fail only when an Important finding stands. Begin the report with `Review of <owner/repo>#<n> at <sha7>`.*
+   The merge gate reads each lane's final message from the run log, so that first line and the verdict line are
+   what count; a lane that fails after another lane passed holds the merge. Lenses:
    - **1 claims + surfaces:** each claim from step 1, tested to break it; nothing a user could see before the PR
      (a page, card, chart, column, number, endpoint) is gone or renamed (P11); siblings (one more member of the
      population than the one changed, P6).

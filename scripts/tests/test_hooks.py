@@ -75,6 +75,15 @@ class HookCase(unittest.TestCase):
                            capture_output=True, text=True, env=self.env, timeout=60)
         return r
 
+    def reviewer_run(self, agent_id, message, agent_type="work-reviewer"):
+        """A subagent run, recorded the way Claude Code reports it (SubagentStart, then SubagentStop)."""
+        r = self.run_hook("subagent-start", {"hook_event_name": "SubagentStart", "agent_id": agent_id,
+                                             "agent_type": agent_type})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_hook("subagent-stop", {"hook_event_name": "SubagentStop", "agent_id": agent_id,
+                                            "agent_type": agent_type, "last_assistant_message": message})
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def pre(self, hook, tool, **tool_input):
         return self.run_hook(hook, {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input})
 
@@ -431,6 +440,8 @@ class PrMergeGate(HookCase):
 
     def test_passing_review_today_allows(self):
         self.write("tasks/T-001-export.md", f"# T-001\n\n## Review — {TODAY} acme/acme-app#12\n- verdict: pass\n\n## Next\n")
+        self.assertBlocked(self.pre("pr-merge-gate", "Bash", command=self.MERGE), "a task-file pass alone is the author's")
+        self.reviewer_run("rev-1", "Review of acme/acme-app#12\nverdict: pass")
         self.assertAllowed(self.pre("pr-merge-gate", "Bash", command=self.MERGE))
         self.assertBlocked(self.pre("pr-merge-gate", "Bash", command="gh pr merge 13 --repo acme/acme-app"))
         self.assertBlocked(self.pre("pr-merge-gate", "Bash", command="gh pr merge 12 --repo acme/acme-data"), "other repo")
@@ -440,6 +451,7 @@ class PrMergeGate(HookCase):
         self.write("tasks/T-001-export.md", body)
         self.assertBlocked(self.pre("pr-merge-gate", "Bash", command="gh pr merge 12"))
         self.write("tasks/T-001-export.md", body + f"- round 2: {TODAY} verdict: pass\n")
+        self.reviewer_run("rev-2", "Review of PR #12, round 2\nverdict: pass")
         self.assertAllowed(self.pre("pr-merge-gate", "Bash", command="gh pr merge 12"))
 
     def test_swarm_format_last_dated_line_decides(self):
@@ -452,6 +464,7 @@ class PrMergeGate(HookCase):
         self.write("tasks/T-001-export.md", lanes + f"\n## Review — {TODAY} acme/acme-app#12 at def5678 — reviewer 1 (claims)\n"
                    f"verdict: pass with nits\n### Swarm verdict — {TODAY} acme/acme-app#12: PASS WITH NITS — round 2/3\n"
                    f"- {TODAY} verdict: pass — swarm of 1 lane(s) on acme/acme-app#12: PASS WITH NITS\n")
+        self.reviewer_run("lane-1", "Review of acme/acme-app#12 at def5678, lane 1\n| Nit | a.py:3 | naming | - |\nverdict: nits")
         self.assertAllowed(self.pre("pr-merge-gate", "Bash", command=self.MERGE))
 
     def test_old_review_and_template_do_not_count(self):
