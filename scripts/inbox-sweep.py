@@ -15,6 +15,9 @@ from _common import MailUnavailable, addresses, append_tsv, conf_list, mail, my_
 
 
 def main():
+    if "--help" in sys.argv or "-h" in sys.argv:   # usage only: no mailbox read
+        print(__doc__.strip())
+        return
     record = "--record" in sys.argv
     days = int(sys.argv[sys.argv.index("--days") + 1]) if "--days" in sys.argv else 10
     contacts = conf_list("CLIENT_CONTACT_EMAILS")

@@ -17,7 +17,8 @@ Refuses:
   - a Bash command that writes into a transcript .jsonl (a forged prompt would mint consent);
   - a run of scripts/send.py without a live SEND consent for that draft id (send.py checks again itself).
 The message of a git or gh command (the one shlex word after -m, --message, --title, --body, --notes) is not checked
-by the record rules: it is prose. A git command that names a record and sets -c, --config-env, --exec, -x or a GIT_*=
+by the record rules: it is prose. So is a message written as a quoted heredoc (-m "$(cat <<'EOF' ... EOF)").
+A git command that names a record and sets -c, --config-env, --exec, -x or a GIT_*=
 variable is refused: those run a program the rules cannot read.
 These are plain text rules. They stop the plain paths to the records, not a determined agent running as the same OS
 user (docs/harness.md, "What a local guard cannot prevent"); the end gates are there for honest mistakes.
@@ -100,6 +101,23 @@ def without_message(seg, names=()):
     return " ".join(out) if cut else seg
 
 
+# A commit or PR message written as a quoted heredoc: -m "$(cat <<'EOF' ... EOF\n)". With the delimiter quoted the
+# shell expands nothing inside, so the lines are plain text. Only this exact shape is recognised; anything else in
+# the $( ) keeps the command as it is (and the record rules read every line of it).
+HEREDOC_MESSAGE = re.compile(
+    r"^(\s*(?:git\s+(?:commit|tag)|gh\s+(?:pr|issue|release)\s+(?:create|edit|comment|review|merge))(?:\s[^\n$`;&|<>()]*?)?"
+    r"\s(?:-m|--message|--title|--body|--notes)\s+)\"\$\(cat\s+<<-?\s*'([A-Za-z_]\w*)'\n(.*?)\n\2\n\s*\)\"", re.S)
+
+
+def heredoc_message_out(cmd):
+    """The command with a heredoc commit or PR message replaced by the word MESSAGE, so its prose lines are not read as
+    commands. Unchanged when the command has another shape or sets an option that runs a program."""
+    m = HEREDOC_MESSAGE.match(cmd)
+    if not m or git_runs_code(m.group(1)) or "\n" + m.group(2) + "\n" in "\n" + m.group(3) + "\n":
+        return cmd
+    return m.group(1) + "MESSAGE" + cmd[m.end():]
+
+
 def git_runs_code(seg):
     """True when a git command carries an option that runs another program (-c ..., --config-env, --exec, -x, or a
     GIT_*= variable in front)."""
@@ -165,7 +183,7 @@ def main() -> int:
         return block("this inline Python imports _consent. The record functions belong to the hooks; commands may run "
                      "`python3 .claude/hooks/_consent.py check|status`.")
     names = (cdir, _consent.consent_dir(), re.sub(r"^" + re.escape(os.path.expanduser("~")), "~", _consent.consent_dir()))
-    for seg in re.split(r"&&|\|\||[;|\n]", cmd):
+    for seg in re.split(r"&&|\|\||[;|\n]", heredoc_message_out(cmd)):
         h = hook_run(seg)
         if h and not CLI_OK.search(seg):
             return block(f"this command runs the hook {h} by hand. Hooks run from the harness; a hand-fed payload "

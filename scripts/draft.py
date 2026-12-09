@@ -55,6 +55,25 @@ CLAIM_WORDS = (r"\b(works|working now|fixed|tested|done|runs now|is empty|is mis
 # A sentence about the state of production. Only a prod check can show it false; a test or a dev run cannot.
 PROD_CLAIM = (r"\b(fixed|done|live|resolved|deployed|released|working now|works now|no longer|in production|"
               r"on production|without errors|no errors|is missing|not (?:in|on) prod\w*)\b")
+# More ways to say production works, counted only as a present claim: "will be rolled out", "is not up and running
+# yet" and "once it is shipped" talk about the future or say it does not work, so they are not claims.
+PROD_CLAIM_MORE = r"\b(working again|up and running|rolled out|shipped|should work now|back to normal)\b"
+NOT_YET = re.compile(r"\b(not|never|no|isn't|aren't|wasn't|hasn't|haven't|won't|didn't|doesn't|yet to|will|'ll|"
+                     r"going to|plan(?:ned)? to|once|when|after|until|if|before|soon|tomorrow|next)\b|n't\b", re.I)
+
+
+def prod_claim(sentence):
+    """True when a sentence states the state of production (PROD_CLAIM, or a present PROD_CLAIM_MORE phrase)."""
+    if re.search(PROD_CLAIM, sentence, re.I):
+        return True
+    for m in re.finditer(PROD_CLAIM_MORE, sentence, re.I):
+        before = re.split(r"[,;:]", sentence[:m.start()])[-1]   # the words of the same clause before the phrase
+        after = sentence[m.end():]
+        if not NOT_YET.search(before) and not re.match(r"\s*(yet|soon|tomorrow|next)\b", after, re.I):
+            return True
+    return False
+
+
 MECHANISM_WORDS = r"\b(authoriz\w*|token\w*|the api (gives|returns|allows)|needs? (its|their) own|must|only (the|one)|per (country|account|user|tenant))\b"
 TOOLING = r"\b(chatgpt|chat gpt|claude|gpt|copilot|codex|llm|ai agent)\b"
 MENU = r"\b(option a|option b|either .* or|your call|which do you prefer)\b"
@@ -136,7 +155,7 @@ def names_prod_check(line):
 
 def gate_prod_claims(a, body, task_text):
     """A sentence about prod state needs today's prod check that could show the failure, confirmed by a reviewer."""
-    said = [s.strip() for s in sentences(body) if re.search(PROD_CLAIM, s, re.I)]
+    said = [s.strip() for s in sentences(body) if prod_claim(s)]
     if not said:
         return
     first = said[0][:80]
@@ -179,14 +198,15 @@ def gate_claims(a, body, task_text):
     ev_words = set(normalise(" ".join(ev_today)).split())
     claims = False
     for sent in sentences(body):
-        if not (re.search(CLAIM_WORDS, sent, re.I) or re.search(PROD_CLAIM, sent, re.I)):
+        if not (re.search(CLAIM_WORDS, sent, re.I) or prod_claim(sent)):
             continue
         claims = True
         if not ev_today:
             die(f"REFUSED: \"{sent.strip()[:80]}\" is a claim but the task's Evidence has no 'cmd:' line dated {today()}. "
                 "Run the command that could prove it false, paste it with its output, then draft.")
         nouns = [w for w in normalise(sent).split() if len(w) > 3 and not re.fullmatch(CLAIM_WORDS, w)
-                 and not re.fullmatch(PROD_CLAIM, w)]
+                 and not re.fullmatch(PROD_CLAIM, w)
+                 and not (prod_claim(sent) and re.fullmatch(PROD_CLAIM_MORE, w))]   # else "shipped" stays a noun
         if nouns and not (set(nouns) & ev_words):
             die(f"REFUSED: \"{sent.strip()[:80]}\" claims something no Evidence line dated {today()} mentions "
                 f"(looked for any of: {', '.join(nouns[:6])}). Paste the command and its output into the task file first.")

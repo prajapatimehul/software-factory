@@ -72,6 +72,29 @@ class ProdClaims(test_draft.Draft):
                          "The export job is working now."):
             self.refused(body=f"Hi Pat,\n\n{sentence}\n\nOwner", want="no 'prod:' line")
 
+
+    def test_more_present_claims_need_prod_proof(self):
+        self.ready(evidence=CMD)
+        for sentence in ("The export job is working again.", "The export job is up and running.",
+                         "The export job fix has been rolled out.", "We shipped the export job fix.",
+                         "The export job should work now.", "The export job is back to normal."):
+            self.refused(body=f"Hi Pat,\n\n{sentence}\n\nOwner", want="no 'prod:' line")
+
+    def test_future_or_negated_wording_is_not_a_claim(self):
+        self.ready(evidence=CMD)
+        for sentence in ("The export job fix will be rolled out on Friday.",
+                         "The export job is not up and running yet.",
+                         "We have not shipped the export job fix.",
+                         "Once the export job fix is shipped, the totals will match."):
+            r = self.draft(f"Hi Pat,\n\n{sentence}\n\nOwner", "--dry-run")
+            self.assertEqual(r.returncode, 0, sentence + "\n" + r.stdout + r.stderr)
+
+    def test_a_negated_shipped_still_needs_evidence_that_names_it(self):
+        # Verifier, 9 Dec: "shipped" was dropped from the nouns even when the sentence is not a prod claim.
+        self.ready(evidence=CMD)
+        for sentence in ("Works, not shipped yet.", "Tested, but not shipped yet."):
+            self.refused(body=f"Hi Pat,\n\n{sentence}\n\nOwner", want="no Evidence line")
+
     def test_yesterdays_prod_line_is_refused(self):
         self.ready(evidence=CMD + "\n" + PROD.replace(TODAY, YESTERDAY, 1))
         self.refused(want="dated")
